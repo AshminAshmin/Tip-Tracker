@@ -1,0 +1,6 @@
+{
+  "name": "Tips / Gratuities Tracker",
+  "description": "A focused Space Lab style one-page tool for a club or team to track shift dates, cash tips, credit card tips, weekly totals, and a short closeout checklist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
