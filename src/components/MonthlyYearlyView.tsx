@@ -1,16 +1,17 @@
 import {
   formatCurrency,
   getYearMonthBreakdown,
-  type LocationCode,
   type PeriodGranularity,
   type PeriodOption,
   type PeriodSummary,
   type ShiftEntry,
+  type Workplace,
 } from '../lib/tips';
 import { ShiftHistory } from './ShiftHistory';
 import { TotalsSection } from './TotalsSection';
 
 interface MonthlyYearlyViewProps {
+  workplaces: Workplace[];
   allShifts: ShiftEntry[];
   allTimeTotals: {
     shiftCount: number;
@@ -32,7 +33,9 @@ interface MonthlyYearlyViewProps {
   onUpdateShift: (
     id: string,
     next: {
-      location: LocationCode;
+      workplaceId: string;
+      workplaceName: string;
+      tipOutRatePercent: number;
       date: string;
       salesCents: number;
       cashCents: number;
@@ -48,6 +51,7 @@ const SUMMARY_TABS: { id: PeriodGranularity; label: string }[] = [
 ];
 
 export function MonthlyYearlyView({
+  workplaces,
   allShifts,
   allTimeTotals,
   granularity,
@@ -180,6 +184,7 @@ export function MonthlyYearlyView({
       )}
 
       <ShiftHistory
+        workplaces={workplaces}
         allShifts={allShifts}
         granularity={granularity}
         summary={summary}

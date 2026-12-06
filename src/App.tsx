@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { CloseoutChecklist } from './components/CloseoutChecklist';
+import { ManageWorkplaces } from './components/ManageWorkplaces';
 import { MonthlyYearlyView } from './components/MonthlyYearlyView';
 import { ShiftForm } from './components/ShiftForm';
 import { ShiftHistory } from './components/ShiftHistory';
@@ -8,20 +9,18 @@ import { TotalsSection } from './components/TotalsSection';
 import { WeeklySheet } from './components/WeeklySheet';
 import {
   buildShiftEntry,
-  clearTrackerState,
   createShiftId,
+  createWorkplaceId,
+  formatRatePercent,
   getPeriodKeyForDate,
   getPeriodOptions,
   getShiftBreakdown,
   getTodayDateString,
   getWeekStartKey,
   loadTrackerState,
-  LOCATION_LIST,
-  LOCATION_RULES,
   saveTrackerState,
   shiftPeriodKey,
   summarizePeriod,
-  type LocationCode,
   type PeriodGranularity,
   type TrackerState,
 } from './lib/tips';
@@ -48,7 +47,9 @@ function resolveInitialPeriodKey(
 export default function App() {
   const [state, setState] = useState<TrackerState>(() => loadTrackerState());
   const [activeTab, setActiveTab] = useState<ActiveTab>('daily');
-  const [selectedLocation, setSelectedLocation] = useState<LocationCode>('SW');
+  const [selectedWorkplaceId, setSelectedWorkplaceId] = useState<string>(
+    () => state.workplaces[0]?.id ?? '',
+  );
   const [salesInput, setSalesInput] = useState<string>('');
   const [cashInput, setCashInput] = useState<string>('');
   const [cardInput, setCardInput] = useState<string>('');
@@ -70,6 +71,14 @@ export default function App() {
   const [resetCount, setResetCount] = useState<number>(0);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
   const salesInputRef = useRef<HTMLInputElement | null>(null);
+  const workplaceNameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeWorkplace = useMemo(
+    () =>
+      state.workplaces.find((w) => w.id === selectedWorkplaceId) ??
+      state.workplaces[0],
+    [state.workplaces, selectedWorkplaceId],
+  );
 
   const todayStr = getTodayDateString();
   const currentWeekKey = getWeekStartKey(todayStr);
@@ -173,6 +182,54 @@ export default function App() {
     });
   };
 
+  const handleJumpToManageWorkplaces = () => {
+    document
+      .getElementById('manage-workplaces-section')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    requestAnimationFrame(() => {
+      workplaceNameInputRef.current?.focus();
+    });
+  };
+
+  const handleAddWorkplace = (input: { name: string; ratePercent: number }) => {
+    const created = {
+      id: createWorkplaceId(),
+      name: input.name,
+      ratePercent: input.ratePercent,
+    };
+    setState((prev) => ({
+      ...prev,
+      workplaces: [...prev.workplaces, created],
+    }));
+    setSelectedWorkplaceId(created.id);
+  };
+
+  const handleUpdateWorkplace = (
+    id: string,
+    next: { name: string; ratePercent: number },
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      workplaces: prev.workplaces.map((w) =>
+        w.id === id ? { ...w, name: next.name, ratePercent: next.ratePercent } : w,
+      ),
+    }));
+  };
+
+  const handleRemoveWorkplace = (id: string) => {
+    setState((prev) => {
+      if (prev.workplaces.length <= 1) return prev;
+      const nextWorkplaces = prev.workplaces.filter((w) => w.id !== id);
+      if (selectedWorkplaceId === id && nextWorkplaces[0]) {
+        setSelectedWorkplaceId(nextWorkplaces[0].id);
+      }
+      return {
+        ...prev,
+        workplaces: nextWorkplaces,
+      };
+    });
+  };
+
   const handleChangeSummaryGranularity = (next: 'month' | 'year') => {
     if (next === summaryGranularity) return;
     let nextKey =
@@ -203,7 +260,9 @@ export default function App() {
   const handleUpsertDayShift = (input: {
     date: string;
     existingId?: string;
-    location: LocationCode;
+    workplaceId: string;
+    workplaceName: string;
+    tipOutRatePercent: number;
     salesCents: number;
     cashCents: number;
     cardCents: number;
@@ -240,7 +299,9 @@ export default function App() {
   };
 
   const handleAddShift = (entry: {
-    location: LocationCode;
+    workplaceId: string;
+    workplaceName: string;
+    tipOutRatePercent: number;
     date: string;
     salesCents: number;
     cashCents: number;
@@ -252,7 +313,7 @@ export default function App() {
       ...prev,
       shifts: [newShift, ...prev.shifts],
     }));
-    setSelectedLocation(entry.location);
+    setSelectedWorkplaceId(entry.workplaceId);
     setSelectedDate(entry.date);
     setSalesInput('');
     setCashInput('');
@@ -265,7 +326,9 @@ export default function App() {
   const handleUpdateShift = (
     id: string,
     next: {
-      location: LocationCode;
+      workplaceId: string;
+      workplaceName: string;
+      tipOutRatePercent: number;
       date: string;
       salesCents: number;
       cashCents: number;
@@ -303,8 +366,12 @@ export default function App() {
 
   const handleStartOver = () => {
     const freshToday = getTodayDateString();
-    setState({ shifts: [], checkedIds: [] });
-    setSelectedLocation('SW');
+    setState((prev) => ({
+      ...prev,
+      shifts: [],
+      checkedIds: [],
+    }));
+    setSelectedWorkplaceId(state.workplaces[0]?.id ?? '');
     setSelectedDate(freshToday);
     setSalesInput('');
     setCashInput('');
@@ -313,7 +380,6 @@ export default function App() {
     setSummaryPeriodKey(getPeriodKeyForDate(freshToday, summaryGranularity));
     setHistoryFilterDate(null);
     setResetCount((c) => c + 1);
-    clearTrackerState();
     requestAnimationFrame(() => {
       dateInputRef.current?.focus();
     });
@@ -356,13 +422,13 @@ export default function App() {
           </h2>
           <p className="max-w-3xl text-sm leading-relaxed text-slate-200 sm:text-base">
             Track your tips across Daily, Weekly, and Monthly &amp; Yearly views.
-            Pick your location (SW 5.5% or MD 6.5%), log shifts on the Daily
-            tab, review Monday–Sunday breakdowns on Weekly, or inspect past
-            months and years on Monthly &amp; Yearly.
+            Customize your workplaces and Tip-out (% of sales) rates below, log
+            shifts on the Daily tab, review Monday–Sunday breakdowns on Weekly,
+            or inspect past months and years on Monthly &amp; Yearly.
           </p>
           <p className="mt-2 max-w-3xl text-xs font-medium leading-relaxed text-[#D4F637] sm:text-sm">
-            Shift history and checklist progress stay saved in this browser on
-            this device — no sign-in required.
+            Workplaces, shift history, and checklist progress stay saved in this
+            browser on this device — no sign-in required.
           </p>
         </section>
 
@@ -416,53 +482,63 @@ export default function App() {
 
         {activeTab === 'daily' && (
           <div className="space-y-6">
-            {/* Location Quick Bar matching the reference workflow */}
+            {/* Workplace Quick Bar */}
             <section
-              aria-label="Selected location and quick entry"
-              className="flex flex-col gap-4 rounded-2xl border border-[#222945] bg-[#11152A] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+              aria-label="Selected workplace and quick entry"
+              className="flex flex-col gap-4 rounded-2xl border border-[#222945] bg-[#11152A] px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6"
             >
               <div>
                 <span className="block text-xs font-medium text-slate-400">
-                  Selected location
+                  Selected workplace
                 </span>
                 <span className="mt-0.5 block font-display text-base font-bold text-white">
-                  {selectedLocation} ·{' '}
-                  {LOCATION_RULES[selectedLocation].ratePercent}% tip-out
+                  {activeWorkplace
+                    ? `${activeWorkplace.name} · ${formatRatePercent(activeWorkplace.ratePercent)}% tip-out`
+                    : 'No workplace selected'}
                 </span>
               </div>
 
               <div
                 role="group"
-                aria-label="Quick location switch"
-                className="flex items-center gap-2"
+                aria-label="Quick workplace switch"
+                className="flex flex-wrap items-center gap-2"
               >
-                {LOCATION_LIST.map((rule) => {
-                  const isActive = selectedLocation === rule.code;
+                {state.workplaces.map((wp) => {
+                  const isActive = activeWorkplace?.id === wp.id;
                   return (
                     <button
-                      key={rule.code}
+                      key={wp.id}
                       type="button"
                       aria-pressed={isActive}
-                      onClick={() => setSelectedLocation(rule.code)}
-                      className={`min-h-[44px] min-w-[64px] cursor-pointer rounded-xl border px-4 py-2 font-display text-sm font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none ${
+                      onClick={() => setSelectedWorkplaceId(wp.id)}
+                      className={`min-h-[44px] min-w-[64px] shrink-0 cursor-pointer rounded-xl border px-4 py-2 font-display text-sm font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none ${
                         isActive
                           ? 'border-[#D4F637] bg-[#D4F637] text-[#090B17]'
                           : 'border-[#262E4D] bg-[#0A0D1C] text-slate-300 hover:border-[#D4F637]/60 hover:text-white'
                       }`}
                     >
-                      {rule.code}
+                      {wp.name}
                     </button>
                   );
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={handleEnterTodaysTips}
-                className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#D4F637] px-5 py-2.5 text-sm font-semibold text-[#090B17] whitespace-nowrap transition-colors hover:bg-[#E2FA6E] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:ring-offset-2 focus-visible:ring-offset-[#11152A] focus-visible:outline-none"
-              >
-                Enter Today&apos;s Tips
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleJumpToManageWorkplaces}
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-4 py-2.5 text-sm font-medium text-slate-200 whitespace-nowrap transition-colors hover:border-[#D4F637]/60 hover:text-white focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+                >
+                  Manage Workplaces
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEnterTodaysTips}
+                  className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#D4F637] px-5 py-2.5 text-sm font-semibold text-[#090B17] whitespace-nowrap transition-colors hover:bg-[#E2FA6E] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:ring-offset-2 focus-visible:ring-offset-[#11152A] focus-visible:outline-none"
+                >
+                  Enter Today&apos;s Tips
+                </button>
+              </div>
             </section>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
@@ -471,8 +547,9 @@ export default function App() {
                   key={`form-${resetCount}`}
                   dateInputRef={dateInputRef}
                   salesInputRef={salesInputRef}
-                  location={selectedLocation}
-                  onLocationChange={setSelectedLocation}
+                  workplaces={state.workplaces}
+                  workplaceId={activeWorkplace?.id ?? ''}
+                  onWorkplaceChange={setSelectedWorkplaceId}
                   date={selectedDate}
                   onDateChange={setSelectedDate}
                   salesInput={salesInput}
@@ -493,8 +570,19 @@ export default function App() {
               </div>
             </div>
 
+            <ManageWorkplaces
+              workplaces={state.workplaces}
+              selectedWorkplaceId={activeWorkplace?.id ?? ''}
+              nameInputRef={workplaceNameInputRef}
+              onSelectWorkplace={setSelectedWorkplaceId}
+              onAddWorkplace={handleAddWorkplace}
+              onUpdateWorkplace={handleUpdateWorkplace}
+              onRemoveWorkplace={handleRemoveWorkplace}
+            />
+
             <ShiftHistory
               heading="Selected Day's Saved Entries"
+              workplaces={state.workplaces}
               allShifts={state.shifts}
               granularity="week"
               summary={weeklySummary}
@@ -536,6 +624,8 @@ export default function App() {
               <WeeklySheet
                 key={`sheet-${resetCount}`}
                 weekKey={selectedWeekKey}
+                workplaces={state.workplaces}
+                defaultWorkplaceId={activeWorkplace?.id ?? ''}
                 allShifts={state.shifts}
                 embedded
                 onChangeWeek={handleSelectWeek}
@@ -545,6 +635,7 @@ export default function App() {
             </section>
 
             <ShiftHistory
+              workplaces={state.workplaces}
               allShifts={state.shifts}
               granularity="week"
               summary={weeklySummary}
@@ -560,6 +651,7 @@ export default function App() {
 
         {activeTab === 'monthly-yearly' && (
           <MonthlyYearlyView
+            workplaces={state.workplaces}
             allShifts={state.shifts}
             allTimeTotals={allTimeTotals}
             granularity={summaryGranularity}

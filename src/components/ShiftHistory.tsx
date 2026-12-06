@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { Check, Pencil, Trash2, X } from 'lucide-react';
 import {
   formatCurrency,
+  formatRatePercent,
   formatShiftDate,
   getShiftBreakdown,
-  LOCATION_LIST,
   parseDollarAmountToCents,
   parseLocalDate,
-  type LocationCode,
   type PeriodGranularity,
   type PeriodSummary,
   type ShiftEntry,
+  type Workplace,
 } from '../lib/tips';
 
 interface ShiftHistoryProps {
   heading?: string;
+  workplaces: Workplace[];
   allShifts: ShiftEntry[];
   granularity: PeriodGranularity;
   summary: PeriodSummary;
@@ -27,7 +28,9 @@ interface ShiftHistoryProps {
   onUpdateShift: (
     id: string,
     next: {
-      location: LocationCode;
+      workplaceId: string;
+      workplaceName: string;
+      tipOutRatePercent: number;
       date: string;
       salesCents: number;
       cashCents: number;
@@ -39,6 +42,7 @@ interface ShiftHistoryProps {
 
 export function ShiftHistory({
   heading = 'Shift History',
+  workplaces,
   allShifts,
   granularity,
   summary,
@@ -52,7 +56,9 @@ export function ShiftHistory({
   onRemoveShift,
 }: ShiftHistoryProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editLocation, setEditLocation] = useState<LocationCode>('SW');
+  const [editWorkplaceId, setEditWorkplaceId] = useState<string>('');
+  const [editWorkplaceName, setEditWorkplaceName] = useState<string>('');
+  const [editRatePercent, setEditRatePercent] = useState<number>(0);
   const [editDate, setEditDate] = useState<string>('');
   const [editSales, setEditSales] = useState<string>('');
   const [editCash, setEditCash] = useState<string>('');
@@ -86,7 +92,9 @@ export function ShiftHistory({
 
   const startEditing = (shift: ShiftEntry) => {
     setEditingId(shift.id);
-    setEditLocation(shift.location);
+    setEditWorkplaceId(shift.workplaceId);
+    setEditWorkplaceName(shift.workplaceName);
+    setEditRatePercent(shift.tipOutRatePercent);
     setEditDate(shift.date);
     setEditSales((shift.salesCents / 100).toFixed(2));
     setEditCash((shift.cashCents / 100).toFixed(2));
@@ -97,6 +105,15 @@ export function ShiftHistory({
   const cancelEditing = () => {
     setEditingId(null);
     setEditError(null);
+  };
+
+  const handleEditWorkplaceChange = (nextId: string) => {
+    const matched = workplaces.find((w) => w.id === nextId);
+    if (matched) {
+      setEditWorkplaceId(matched.id);
+      setEditWorkplaceName(matched.name);
+      setEditRatePercent(matched.ratePercent);
+    }
   };
 
   const saveEditing = (id: string) => {
@@ -125,7 +142,9 @@ export function ShiftHistory({
     }
 
     onUpdateShift(id, {
-      location: editLocation,
+      workplaceId: editWorkplaceId,
+      workplaceName: editWorkplaceName,
+      tipOutRatePercent: editRatePercent,
       date: editDate,
       salesCents: salesParsed.cents,
       cashCents: cashParsed.cents,
@@ -190,7 +209,7 @@ export function ShiftHistory({
             </p>
             <div className="mt-2 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
-                <span>SW · 5.5% tip-out</span>
+                <span>5.5% tip-out (% of sales)</span>
                 <span className="font-mono text-slate-400 tabular-nums">
                   $200.00 − $55.00 tip-out
                 </span>
@@ -199,7 +218,7 @@ export function ShiftHistory({
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
-                <span>MD · 6.5% tip-out</span>
+                <span>6.5% tip-out (% of sales)</span>
                 <span className="font-mono text-slate-400 tabular-nums">
                   $200.00 − $65.00 tip-out
                 </span>
@@ -259,6 +278,14 @@ export function ShiftHistory({
             const isEditing = editingId === shift.id;
 
             if (isEditing) {
+              const matchingCurrentWorkplace = workplaces.find(
+                (w) => w.id === editWorkplaceId,
+              );
+              const hasArchivedWorkplace = !matchingCurrentWorkplace;
+              const rateDiffersFromCurrent =
+                matchingCurrentWorkplace &&
+                matchingCurrentWorkplace.ratePercent !== editRatePercent;
+
               return (
                 <li key={shift.id} className="py-3.5 first:pt-0 last:pb-0">
                   <div
@@ -276,22 +303,28 @@ export function ShiftHistory({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                       <div>
                         <label
-                          htmlFor={`edit-location-${shift.id}`}
+                          htmlFor={`edit-workplace-${shift.id}`}
                           className="mb-1 block text-xs text-slate-400"
                         >
-                          Location
+                          Workplace
                         </label>
                         <select
-                          id={`edit-location-${shift.id}`}
-                          value={editLocation}
+                          id={`edit-workplace-${shift.id}`}
+                          value={editWorkplaceId}
                           onChange={(e) =>
-                            setEditLocation(e.target.value as LocationCode)
+                            handleEditWorkplaceChange(e.target.value)
                           }
                           className="min-h-[44px] w-full rounded-lg border border-[#262E4D] bg-[#11152A] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
                         >
-                          {LOCATION_LIST.map((rule) => (
-                            <option key={rule.code} value={rule.code}>
-                              {rule.code} ({rule.ratePercent}%)
+                          {hasArchivedWorkplace && (
+                            <option value={editWorkplaceId}>
+                              {editWorkplaceName} (
+                              {formatRatePercent(editRatePercent)}% saved)
+                            </option>
+                          )}
+                          {workplaces.map((wp) => (
+                            <option key={wp.id} value={wp.id}>
+                              {wp.name} ({formatRatePercent(wp.ratePercent)}%)
                             </option>
                           ))}
                         </select>
@@ -361,6 +394,37 @@ export function ShiftHistory({
                       </div>
                     </div>
 
+                    {rateDiffersFromCurrent && matchingCurrentWorkplace && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                        <span>
+                          Keeping saved rate{' '}
+                          <span className="font-mono text-slate-200">
+                            {formatRatePercent(editRatePercent)}%
+                          </span>{' '}
+                          (current {matchingCurrentWorkplace.name} rate is{' '}
+                          {formatRatePercent(
+                            matchingCurrentWorkplace.ratePercent,
+                          )}
+                          %)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditRatePercent(
+                              matchingCurrentWorkplace.ratePercent,
+                            )
+                          }
+                          className="cursor-pointer font-medium text-[#D4F637] underline-offset-2 hover:underline"
+                        >
+                          Apply{' '}
+                          {formatRatePercent(
+                            matchingCurrentWorkplace.ratePercent,
+                          )}
+                          %
+                        </button>
+                      </div>
+                    )}
+
                     {editError && (
                       <p role="alert" className="text-xs text-rose-300">
                         {editError}
@@ -398,7 +462,7 @@ export function ShiftHistory({
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-100">
                     <span className="font-mono font-semibold text-[#D4F637]">
-                      {shift.location}
+                      {shift.workplaceName}
                     </span>
                     <span aria-hidden="true" className="mx-1.5 text-slate-500">
                       ·
@@ -409,8 +473,8 @@ export function ShiftHistory({
                     Sales {formatCurrency(shift.salesCents)} · Cash{' '}
                     {formatCurrency(shift.cashCents)} · Card{' '}
                     {formatCurrency(shift.cardCents)} · Tip-out −
-                    {formatCurrency(breakdown.tipOutCents)} ({breakdown.ratePercent}
-                    %)
+                    {formatCurrency(breakdown.tipOutCents)} (
+                    {formatRatePercent(breakdown.ratePercent)}%)
                   </p>
                   {breakdown.netTipsCents < 0 && (
                     <p className="mt-0.5 text-xs text-rose-300">
@@ -439,7 +503,7 @@ export function ShiftHistory({
                     <button
                       type="button"
                       onClick={() => startEditing(shift)}
-                      aria-label={`Edit ${shift.location} shift on ${formatShiftDate(shift.date)}`}
+                      aria-label={`Edit ${shift.workplaceName} shift on ${formatShiftDate(shift.date)}`}
                       className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-[#1A203D] hover:text-white focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -447,7 +511,7 @@ export function ShiftHistory({
                     <button
                       type="button"
                       onClick={() => onRemoveShift(shift.id)}
-                      aria-label={`Remove ${shift.location} shift on ${formatShiftDate(shift.date)}`}
+                      aria-label={`Remove ${shift.workplaceName} shift on ${formatShiftDate(shift.date)}`}
                       className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-950/60 hover:text-rose-300 focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />

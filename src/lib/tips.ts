@@ -1,32 +1,24 @@
-export type LocationCode = 'SW' | 'MD';
-
-export interface LocationRule {
-  code: LocationCode;
-  label: string;
+export interface Workplace {
+  id: string;
+  name: string;
   ratePercent: number;
-  rateBps: number; // Basis points out of 10,000 for exact integer-cent math
 }
 
-export const LOCATION_RULES: Record<LocationCode, LocationRule> = {
-  SW: {
-    code: 'SW',
-    label: 'SW (5.5% tip-out)',
-    ratePercent: 5.5,
-    rateBps: 550,
-  },
-  MD: {
-    code: 'MD',
-    label: 'MD (6.5% tip-out)',
-    ratePercent: 6.5,
-    rateBps: 650,
-  },
-};
+export const DEFAULT_WORKPLACES: Workplace[] = [
+  { id: 'SW', name: 'SW', ratePercent: 5.5 },
+  { id: 'MD', name: 'MD', ratePercent: 6.5 },
+];
 
-export const LOCATION_LIST: LocationRule[] = [LOCATION_RULES.SW, LOCATION_RULES.MD];
+const LEGACY_RATE_BY_CODE: Record<string, number> = {
+  SW: 5.5,
+  MD: 6.5,
+};
 
 export interface ShiftEntry {
   id: string;
-  location: LocationCode;
+  workplaceId: string;
+  workplaceName: string;
+  tipOutRatePercent: number;
   date: string; // YYYY-MM-DD
   salesCents: number;
   cashCents: number;
@@ -49,6 +41,7 @@ export interface ChecklistItem {
 }
 
 export interface TrackerState {
+  workplaces: Workplace[];
   shifts: ShiftEntry[];
   checkedIds: string[];
 }
@@ -93,8 +86,8 @@ export interface WeekSummary {
 export const CLOSEOUT_CHECKLIST: ChecklistItem[] = [
   {
     id: 'enter-shifts',
-    label: 'Enter location, shift date, sales, cash tips, and card tips',
-    hint: 'Pick SW (5.5%) or MD (6.5%) so the right tip-out rate applies.',
+    label: 'Enter workplace, shift date, sales, cash tips, and card tips',
+    hint: 'Select your workplace so its tip-out (% of sales) rate applies.',
   },
   {
     id: 'count-cash',
@@ -115,48 +108,68 @@ export const CLOSEOUT_CHECKLIST: ChecklistItem[] = [
 
 const STORAGE_KEY = 'tips_gratuities_tracker_v1';
 
+export function formatRatePercent(ratePercent: number): string {
+  return Number.isInteger(ratePercent)
+    ? String(ratePercent)
+    : String(Number(ratePercent.toFixed(3)));
+}
+
 export function calculateTipOutCents(
   salesCents: number,
-  location: LocationCode,
+  ratePercent: number,
 ): number {
-  const { rateBps } = LOCATION_RULES[location];
-  return Math.round((salesCents * rateBps) / 10_000);
+  const rateScaled = Math.round(ratePercent * 10_000);
+  return Math.round((salesCents * rateScaled) / 1_000_000);
 }
 
 export function getShiftBreakdown(
-  shift: Pick<ShiftEntry, 'location' | 'salesCents' | 'cashCents' | 'cardCents'>,
+  shift: Pick<
+    ShiftEntry,
+    'salesCents' | 'cashCents' | 'cardCents' | 'tipOutRatePercent'
+  > & { tipOutCents?: number },
 ): ShiftBreakdown {
   const grossTipsCents = shift.cashCents + shift.cardCents;
-  const tipOutCents = calculateTipOutCents(shift.salesCents, shift.location);
+  const tipOutCents =
+    typeof shift.tipOutCents === 'number' && Number.isInteger(shift.tipOutCents)
+      ? shift.tipOutCents
+      : calculateTipOutCents(shift.salesCents, shift.tipOutRatePercent);
   const netTipsCents = grossTipsCents - tipOutCents;
   return {
     grossTipsCents,
     tipOutCents,
     netTipsCents,
-    ratePercent: LOCATION_RULES[shift.location].ratePercent,
+    ratePercent: shift.tipOutRatePercent,
   };
 }
 
 export function buildShiftEntry(
   id: string,
   input: {
-    location: LocationCode;
+    workplaceId: string;
+    workplaceName: string;
+    tipOutRatePercent: number;
     date: string;
     salesCents: number;
     cashCents: number;
     cardCents: number;
   },
 ): ShiftEntry {
-  const breakdown = getShiftBreakdown(input);
+  const tipOutCents = calculateTipOutCents(
+    input.salesCents,
+    input.tipOutRatePercent,
+  );
+  const netTipsCents = input.cashCents + input.cardCents - tipOutCents;
   return {
     id,
-    location: input.location,
+    workplaceId: input.workplaceId,
+    workplaceName: input.workplaceName,
+    tipOutRatePercent: input.tipOutRatePercent,
     date: input.date,
     salesCents: input.salesCents,
     cashCents: input.cashCents,
     cardCents: input.cardCents,
-    tipOutCents: breakdown.tipOutCents,
-    netTipsCents: breakdown.netTipsCents,
+    tipOutCents,
+    netTipsCents,
   };
 }
 
@@ -562,6 +575,31 @@ export function parseDollarAmountToCents(raw: string): ParseAmountResult {
   return { ok: true, cents: Math.round(num * 100), wasEmpty: false };
 }
 
+export type ParseRateResult =
+  | { ok: true; ratePercent: number }
+  | { ok: false; error: string };
+
+export function parseTipOutRatePercent(raw: string): ParseRateResult {
+  const cleaned = raw.trim().replace(/%$/, '');
+  if (cleaned === '') {
+    return { ok: false, error: 'Enter a tip-out percentage (for example, 5.5).' };
+  }
+  if (cleaned.startsWith('-')) {
+    return { ok: false, error: 'Tip-out (% of sales) cannot be negative.' };
+  }
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) {
+    return { ok: false, error: 'Enter a valid percentage (for example, 5.5).' };
+  }
+  if (!/^\d+(\.\d{1,3})?$/.test(cleaned)) {
+    return { ok: false, error: 'Use up to three decimal places (for example, 5.5).' };
+  }
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num > 100) {
+    return { ok: false, error: 'Enter a percentage from 0% to 100%.' };
+  }
+  return { ok: true, ratePercent: num };
+}
+
 export function groupShiftsByWeek(shifts: ShiftEntry[]): WeekSummary[] {
   const map = new Map<string, ShiftEntry[]>();
   for (const shift of shifts) {
@@ -616,20 +654,73 @@ export function createShiftId(): string {
   return `shift_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function isLocationCode(value: unknown): value is LocationCode {
-  return value === 'SW' || value === 'MD';
+export function createWorkplaceId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `wp_${crypto.randomUUID()}`;
+  }
+  return `wp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function cloneDefaultWorkplaces(): Workplace[] {
+  return DEFAULT_WORKPLACES.map((wp) => ({ ...wp }));
+}
+
+function parseSavedWorkplaces(rawWorkplaces: unknown): Workplace[] {
+  if (!Array.isArray(rawWorkplaces)) {
+    return cloneDefaultWorkplaces();
+  }
+
+  const parsed: Workplace[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of rawWorkplaces) {
+    if (!item || typeof item !== 'object') continue;
+    const w = item as Record<string, unknown>;
+    if (
+      typeof w.id === 'string' &&
+      w.id.trim() !== '' &&
+      typeof w.name === 'string' &&
+      w.name.trim() !== '' &&
+      typeof w.ratePercent === 'number' &&
+      Number.isFinite(w.ratePercent) &&
+      w.ratePercent >= 0 &&
+      w.ratePercent <= 100 &&
+      !seenIds.has(w.id)
+    ) {
+      seenIds.add(w.id);
+      parsed.push({
+        id: w.id,
+        name: w.name.trim(),
+        ratePercent: w.ratePercent,
+      });
+    }
+  }
+
+  return parsed.length > 0 ? parsed : cloneDefaultWorkplaces();
 }
 
 export function loadTrackerState(): TrackerState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { shifts: [], checkedIds: [] };
+    if (!raw) {
+      return {
+        workplaces: cloneDefaultWorkplaces(),
+        shifts: [],
+        checkedIds: [],
+      };
+    }
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object') {
-      return { shifts: [], checkedIds: [] };
+      return {
+        workplaces: cloneDefaultWorkplaces(),
+        shifts: [],
+        checkedIds: [],
+      };
     }
     const record = parsed as Record<string, unknown>;
     const validChecklistIds = new Set(CLOSEOUT_CHECKLIST.map((item) => item.id));
+    const workplaces = parseSavedWorkplaces(record.workplaces);
+    const workplaceById = new Map(workplaces.map((w) => [w.id, w]));
 
     const shifts: ShiftEntry[] = [];
     if (Array.isArray(record.shifts)) {
@@ -647,7 +738,28 @@ export function loadTrackerState(): TrackerState {
           Number.isInteger(s.cardCents) &&
           s.cardCents >= 0
         ) {
-          const location: LocationCode = isLocationCode(s.location) ? s.location : 'SW';
+          const legacyLocation =
+            typeof s.location === 'string' && s.location.trim() !== ''
+              ? s.location.trim()
+              : 'SW';
+          const workplaceId =
+            typeof s.workplaceId === 'string' && s.workplaceId.trim() !== ''
+              ? s.workplaceId.trim()
+              : legacyLocation;
+          const matchedWorkplace = workplaceById.get(workplaceId);
+          const workplaceName =
+            typeof s.workplaceName === 'string' && s.workplaceName.trim() !== ''
+              ? s.workplaceName.trim()
+              : matchedWorkplace?.name ?? legacyLocation;
+          const tipOutRatePercent =
+            typeof s.tipOutRatePercent === 'number' &&
+            Number.isFinite(s.tipOutRatePercent) &&
+            s.tipOutRatePercent >= 0 &&
+            s.tipOutRatePercent <= 100
+              ? s.tipOutRatePercent
+              : LEGACY_RATE_BY_CODE[workplaceId] ??
+                matchedWorkplace?.ratePercent ??
+                5.5;
           const salesCents =
             typeof s.salesCents === 'number' &&
             Number.isInteger(s.salesCents) &&
@@ -656,7 +768,9 @@ export function loadTrackerState(): TrackerState {
               : 0;
           shifts.push(
             buildShiftEntry(s.id, {
-              location,
+              workplaceId,
+              workplaceName,
+              tipOutRatePercent,
               date: s.date,
               salesCents,
               cashCents: s.cashCents,
@@ -673,9 +787,13 @@ export function loadTrackerState(): TrackerState {
         )
       : [];
 
-    return { shifts, checkedIds };
+    return { workplaces, shifts, checkedIds };
   } catch {
-    return { shifts: [], checkedIds: [] };
+    return {
+      workplaces: cloneDefaultWorkplaces(),
+      shifts: [],
+      checkedIds: [],
+    };
   }
 }
 

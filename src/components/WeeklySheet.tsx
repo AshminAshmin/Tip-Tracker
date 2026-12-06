@@ -3,27 +3,30 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react'
 import {
   formatCurrency,
   formatPeriodDisplay,
+  formatRatePercent,
   getShiftBreakdown,
   getTodayDateString,
   getWeekDates,
-  LOCATION_LIST,
-  LOCATION_RULES,
   parseDollarAmountToCents,
   parseLocalDate,
   shiftPeriodKey,
-  type LocationCode,
   type ShiftEntry,
+  type Workplace,
 } from '../lib/tips';
 
 interface WeeklySheetProps {
   weekKey: string;
+  workplaces: Workplace[];
+  defaultWorkplaceId: string;
   allShifts: ShiftEntry[];
   embedded?: boolean;
   onChangeWeek: (nextWeekKey: string) => void;
   onUpsertDayShift: (input: {
     date: string;
     existingId?: string;
-    location: LocationCode;
+    workplaceId: string;
+    workplaceName: string;
+    tipOutRatePercent: number;
     salesCents: number;
     cashCents: number;
     cardCents: number;
@@ -43,6 +46,8 @@ function getCellKey(dateStr: string, field: FieldName): string {
 
 export function WeeklySheet({
   weekKey,
+  workplaces,
+  defaultWorkplaceId,
   allShifts,
   embedded = false,
   onChangeWeek,
@@ -67,22 +72,37 @@ export function WeeklySheet({
 
   // Track raw text while editing a specific day+field cell so typing "100." stays smooth
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  // Remember location chosen for a day before dollar amounts are entered
-  const [pendingLocations, setPendingLocations] = useState<
-    Record<string, LocationCode>
+  // Remember workplace chosen for a day before dollar amounts are entered
+  const [pendingWorkplaces, setPendingWorkplaces] = useState<
+    Record<string, string>
   >({});
   // On mobile (< md), keep Today expanded by default and let users expand/collapse any day
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>(() => ({
     [todayStr]: true,
   }));
 
+  const fallbackWorkplace =
+    workplaces.find((w) => w.id === defaultWorkplaceId) ?? workplaces[0];
+
   const getDayData = (dateStr: string) => {
     const dayShifts = allShifts.filter((s) => s.date === dateStr);
     const hasMultiple = dayShifts.length > 1;
     const primaryShift = dayShifts[0];
 
-    const location: LocationCode =
-      primaryShift?.location ?? pendingLocations[dateStr] ?? 'SW';
+    const pendingWp = workplaces.find(
+      (w) => w.id === (pendingWorkplaces[dateStr] ?? defaultWorkplaceId),
+    );
+    const activeWorkplace = pendingWp ?? fallbackWorkplace;
+
+    const workplaceId = primaryShift?.workplaceId ?? activeWorkplace?.id ?? '';
+    const workplaceName =
+      primaryShift?.workplaceName ?? activeWorkplace?.name ?? '';
+    const tipOutRatePercent =
+      primaryShift?.tipOutRatePercent ?? activeWorkplace?.ratePercent ?? 0;
+
+    const isArchivedWorkplace =
+      Boolean(primaryShift) &&
+      !workplaces.some((w) => w.id === primaryShift.workplaceId);
 
     const salesCents = dayShifts.reduce((acc, s) => acc + s.salesCents, 0);
     const cashCents = dayShifts.reduce((acc, s) => acc + s.cashCents, 0);
@@ -101,16 +121,20 @@ export function WeeklySheet({
 
     const rateLabel =
       hasMultiple &&
-      new Set(dayShifts.map((s) => s.location)).size > 1
+      (new Set(dayShifts.map((s) => s.workplaceId)).size > 1 ||
+        new Set(dayShifts.map((s) => s.tipOutRatePercent)).size > 1)
         ? 'Mixed'
-        : `${LOCATION_RULES[location].ratePercent}%`;
+        : `${formatRatePercent(tipOutRatePercent)}%`;
 
     return {
       dateStr,
       dayShifts,
       hasMultiple,
       primaryShift,
-      location,
+      workplaceId,
+      workplaceName,
+      tipOutRatePercent,
+      isArchivedWorkplace,
       salesCents,
       cashCents,
       cardCents,
@@ -155,7 +179,9 @@ export function WeeklySheet({
     onUpsertDayShift({
       date: dateStr,
       existingId: day.primaryShift?.id,
-      location: day.location,
+      workplaceId: day.workplaceId,
+      workplaceName: day.workplaceName,
+      tipOutRatePercent: day.tipOutRatePercent,
       salesCents: nextSales,
       cashCents: nextCash,
       cardCents: nextCard,
@@ -172,17 +198,22 @@ export function WeeklySheet({
     });
   };
 
-  const handleLocationChange = (
+  const handleWorkplaceChange = (
     dateStr: string,
-    nextLoc: LocationCode,
+    nextWorkplaceId: string,
     day: ReturnType<typeof getDayData>,
   ) => {
-    setPendingLocations((prev) => ({ ...prev, [dateStr]: nextLoc }));
+    const nextWp = workplaces.find((w) => w.id === nextWorkplaceId);
+    if (!nextWp) return;
+
+    setPendingWorkplaces((prev) => ({ ...prev, [dateStr]: nextWp.id }));
     if (day.primaryShift) {
       onUpsertDayShift({
         date: dateStr,
         existingId: day.primaryShift.id,
-        location: nextLoc,
+        workplaceId: nextWp.id,
+        workplaceName: nextWp.name,
+        tipOutRatePercent: nextWp.ratePercent,
         salesCents: day.salesCents,
         cashCents: day.cashCents,
         cardCents: day.cardCents,
@@ -235,7 +266,7 @@ export function WeeklySheet({
           </h3>
           <p className="mt-0.5 text-xs text-slate-400">
             <span className="font-semibold text-violet-300">You enter</span>{' '}
-            Location, sales, cash tips, and credit card tips.{' '}
+            Workplace, sales, cash tips, and credit card tips.{' '}
             <span className="font-semibold text-[#D4F637]">
               Calculated automatically
             </span>{' '}
@@ -519,13 +550,13 @@ export function WeeklySheet({
               ))}
             </tr>
 
-            {/* Row 6: Location */}
+            {/* Row 6: Workplace */}
             <tr>
               <th
                 scope="row"
                 className="sticky left-0 z-10 border-r border-[#1E2440] bg-[#0E1326] px-4 py-3 text-xs font-semibold text-slate-200"
               >
-                Location
+                Workplace
               </th>
               {dayColumns.map((col) => {
                 const { data } = col;
@@ -546,12 +577,12 @@ export function WeeklySheet({
                       </button>
                     ) : (
                       <select
-                        aria-label={`${col.weekday} ${col.shortDate} Location`}
-                        value={data.location}
+                        aria-label={`${col.weekday} ${col.shortDate} Workplace`}
+                        value={data.workplaceId}
                         onChange={(e) =>
-                          handleLocationChange(
+                          handleWorkplaceChange(
                             col.dateStr,
-                            e.target.value as LocationCode,
+                            e.target.value,
                             data,
                           )
                         }
@@ -561,9 +592,15 @@ export function WeeklySheet({
                             : 'border-[#262E4D]'
                         }`}
                       >
-                        {LOCATION_LIST.map((rule) => (
-                          <option key={rule.code} value={rule.code}>
-                            {rule.code} ({rule.ratePercent}%)
+                        {data.isArchivedWorkplace && (
+                          <option value={data.workplaceId}>
+                            {data.workplaceName} (
+                            {formatRatePercent(data.tipOutRatePercent)}% saved)
+                          </option>
+                        )}
+                        {workplaces.map((wp) => (
+                          <option key={wp.id} value={wp.id}>
+                            {wp.name} ({formatRatePercent(wp.ratePercent)}%)
                           </option>
                         ))}
                       </select>
@@ -674,26 +711,32 @@ export function WeeklySheet({
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
                           <label
-                            htmlFor={`mobile-loc-${col.dateStr}`}
+                            htmlFor={`mobile-wp-${col.dateStr}`}
                             className="mb-1 block text-xs text-slate-400"
                           >
-                            Location
+                            Workplace
                           </label>
                           <select
-                            id={`mobile-loc-${col.dateStr}`}
-                            value={data.location}
+                            id={`mobile-wp-${col.dateStr}`}
+                            value={data.workplaceId}
                             onChange={(e) =>
-                              handleLocationChange(
+                              handleWorkplaceChange(
                                 col.dateStr,
-                                e.target.value as LocationCode,
+                                e.target.value,
                                 data,
                               )
                             }
                             className="min-h-[44px] w-full rounded-lg border border-[#262E4D] bg-[#11152A] px-2.5 py-1.5 font-mono text-xs text-slate-100 focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
                           >
-                            {LOCATION_LIST.map((rule) => (
-                              <option key={rule.code} value={rule.code}>
-                                {rule.code} ({rule.ratePercent}%)
+                            {data.isArchivedWorkplace && (
+                              <option value={data.workplaceId}>
+                                {data.workplaceName} (
+                                {formatRatePercent(data.tipOutRatePercent)}% saved)
+                              </option>
+                            )}
+                            {workplaces.map((wp) => (
+                              <option key={wp.id} value={wp.id}>
+                                {wp.name} ({formatRatePercent(wp.ratePercent)}%)
                               </option>
                             ))}
                           </select>

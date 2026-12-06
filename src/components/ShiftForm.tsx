@@ -2,18 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   formatCurrency,
+  formatRatePercent,
   getShiftBreakdown,
-  LOCATION_LIST,
   parseDollarAmountToCents,
   parseLocalDate,
-  type LocationCode,
+  type Workplace,
 } from '../lib/tips';
 
 interface ShiftFormProps {
   dateInputRef: React.RefObject<HTMLInputElement | null>;
   salesInputRef?: React.RefObject<HTMLInputElement | null>;
-  location: LocationCode;
-  onLocationChange: (location: LocationCode) => void;
+  workplaces: Workplace[];
+  workplaceId: string;
+  onWorkplaceChange: (workplaceId: string) => void;
   date: string;
   onDateChange: (date: string) => void;
   salesInput: string;
@@ -23,7 +24,9 @@ interface ShiftFormProps {
   cardInput: string;
   onCardChange: (value: string) => void;
   onAddShift: (shift: {
-    location: LocationCode;
+    workplaceId: string;
+    workplaceName: string;
+    tipOutRatePercent: number;
     date: string;
     salesCents: number;
     cashCents: number;
@@ -34,8 +37,9 @@ interface ShiftFormProps {
 export function ShiftForm({
   dateInputRef,
   salesInputRef,
-  location,
-  onLocationChange,
+  workplaces,
+  workplaceId,
+  onWorkplaceChange,
   date,
   onDateChange,
   salesInput,
@@ -48,21 +52,29 @@ export function ShiftForm({
 }: ShiftFormProps) {
   const [error, setError] = useState<string | null>(null);
 
+  const activeWorkplace =
+    workplaces.find((w) => w.id === workplaceId) ?? workplaces[0];
+
   const liveBreakdown = useMemo(() => {
     const salesParsed = parseDollarAmountToCents(salesInput);
     const cashParsed = parseDollarAmountToCents(cashInput);
     const cardParsed = parseDollarAmountToCents(cardInput);
     return getShiftBreakdown({
-      location,
+      tipOutRatePercent: activeWorkplace?.ratePercent ?? 0,
       salesCents: salesParsed.ok ? salesParsed.cents : 0,
       cashCents: cashParsed.ok ? cashParsed.cents : 0,
       cardCents: cardParsed.ok ? cardParsed.cents : 0,
     });
-  }, [location, salesInput, cashInput, cardInput]);
+  }, [activeWorkplace, salesInput, cashInput, cardInput]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+
+    if (!activeWorkplace) {
+      setError('Add a workplace first before logging a shift.');
+      return;
+    }
 
     if (!parseLocalDate(date)) {
       setError('Choose a valid shift date.');
@@ -96,7 +108,9 @@ export function ShiftForm({
     }
 
     onAddShift({
-      location,
+      workplaceId: activeWorkplace.id,
+      workplaceName: activeWorkplace.name,
+      tipOutRatePercent: activeWorkplace.ratePercent,
       date,
       salesCents: salesParsed.cents,
       cashCents: cashParsed.cents,
@@ -119,8 +133,8 @@ export function ShiftForm({
             Enter Today&apos;s Tips
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">
-            Enter the three amounts below. Tip-out and net totals update
-            automatically.
+            Pick a workplace and enter the three amounts below. Tip-out and net
+            totals update automatically.
           </p>
         </div>
 
@@ -136,24 +150,24 @@ export function ShiftForm({
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div>
           <label
-            htmlFor="shift-location"
+            htmlFor="shift-workplace"
             className="mb-1.5 block text-sm font-medium text-slate-200"
           >
-            Location
+            Workplace
           </label>
           <select
-            id="shift-location"
-            name="location"
-            value={location}
+            id="shift-workplace"
+            name="workplace"
+            value={activeWorkplace?.id ?? ''}
             onChange={(e) => {
-              onLocationChange(e.target.value as LocationCode);
+              onWorkplaceChange(e.target.value);
               if (error) setError(null);
             }}
             className="min-h-[46px] w-full cursor-pointer rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
           >
-            {LOCATION_LIST.map((rule) => (
-              <option key={rule.code} value={rule.code}>
-                {rule.code} ({rule.ratePercent}% tip-out)
+            {workplaces.map((wp) => (
+              <option key={wp.id} value={wp.id}>
+                {wp.name} ({formatRatePercent(wp.ratePercent)}% of sales)
               </option>
             ))}
           </select>
@@ -255,7 +269,8 @@ export function ShiftForm({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-slate-300">
               Combined {formatCurrency(liveBreakdown.grossTipsCents)} − Tip-out{' '}
-              {formatCurrency(liveBreakdown.tipOutCents)} ({liveBreakdown.ratePercent}%)
+              {formatCurrency(liveBreakdown.tipOutCents)} (
+              {formatRatePercent(liveBreakdown.ratePercent)}%)
             </span>
             <span
               className={`font-semibold ${
