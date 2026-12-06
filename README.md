@@ -1,88 +1,99 @@
 # Tips / Gratuities Tracker
 
-A single-page browser tool that helps tip earners organize shift earnings, automatically calculate location-based tip-out from sales, track weekly net take-home totals, and verify end-of-shift closeout steps—with no sign-in, account, or backend required.
+A browser-based shift and tip tracker for tip earners who calculate location-specific tip-outs from sales and want to review **Daily**, **Weekly**, and **Monthly & Yearly** take-home totals—with all records stored locally in the browser (`localStorage`), no account or backend required.
 
-## Purpose
+## Purpose & Audience
 
-When tip-out is deducted as a percentage of total sales, gross tips alone do not reflect what you actually take home. Tips / Gratuities Tracker calculates tip-out for each shift, deducts it from your combined cash and credit card tips, and organizes your net pay into weekly summaries saved directly on your device.
+When tip-out is deducted as a percentage of total sales rather than tips, gross tips alone do not reflect actual take-home earnings. **Tips / Gratuities Tracker** is built for servers, bartenders, or service staff working across two tip-out rates (`SW` at `5.5%` and `MD` at `6.5%`) who want to log shifts quickly, keep an ongoing history, and verify closeout totals across weeks, months, and years.
 
-## Implemented Features
+## Calculation Rules
 
-- **Location-Based Tip-Out Rules**
-  - **SW**: `Sales × 5.5%` tip-out
-  - **MD**: `Sales × 6.5%` tip-out
-  - **Net tips formula**: `Net tips earned = Cash tips + Credit card tips − Tip-out`
-  - Uses integer-cent basis-point math (`src/lib/tips.ts`) to avoid floating-point rounding drift.
-- **Shift Logger with Live Preview (`src/components/ShiftForm.tsx`)**
-  - Select location (`SW` or `MD`), shift date (`YYYY-MM-DD`, defaulting to today), sales (`$`), cash tips (`$`), and credit card tips (`$`).
-  - Live breakdown strip updates as you type to preview combined tips, tip-out amount, and net tips before saving.
-  - Input validation accepts optional `$` signs and commas, limits values to two decimal places (up to `$1,000,000.00`), rejects negative inputs, and requires at least one dollar field to be filled.
-- **Weekly Summary & Shift Management (`src/components/WeeklyDisplay.tsx`)**
-  - Automatically groups shifts into **Monday–Sunday** weeks (newest week first), with week tabs when multiple weeks are logged.
-  - Displays weekly net take-home pay, combined tips (cash + card breakdown), total tip-out deducted from sales, take-home vs. tip-out percentages, and a visual share bar.
-  - Supports inline shift editing (`Enter` to save, `Escape` to cancel) and individual shift removal.
-  - Highlights shortfalls if a shift's tip-out exceeds combined tips.
-  - Includes a helpful empty state with a fictional two-shift example (`$1,000` sales, `$40` cash, `$160` card tips).
-- **4-Step Closeout Checklist (`src/components/CloseoutChecklist.tsx`)**
-  - Interactive checklist covering shift entry, physical cash jar count, POS card/sales cross-check, and weekly net verification.
-  - Live progress counter (`X of 4 complete (%)`), progress bar, and completion banner once all 4 items are checked.
-- **Local Browser Persistence & Reset (`src/App.tsx`, `src/lib/tips.ts`)**
-  - Automatically saves shifts and checklist state to `localStorage` under `tips_gratuities_tracker_v1`.
-  - **Start Over** button in the header clears saved shifts and checklist progress, resets the form, and returns focus to the shift date field.
-- **Mobile & Keyboard Accessibility**
-  - Responsive layout, minimum `44px` interactive targets (`48px` checklist rows), native form controls, visible keyboard focus rings, and `prefers-reduced-motion` support.
+All dollar calculations run in integer cents using basis-point rounding (`src/lib/tips.ts`) to avoid floating-point drift:
 
-## How to Use
+- **SW tip-out**: `Sales × 5.5%` (`550` bps)
+- **MD tip-out**: `Sales × 6.5%` (`650` bps)
+- **Gross (combined) tips**: `Cash tips + Credit card tips`
+- **Net tips kept**: `Cash tips + Credit card tips − Tip-out`
+- **Week boundaries**: **Monday–Sunday** weeks (`getWeekStartKey`), with clear date-range headers and relative tags (`This week`, `Last week`, `This month`, `Last month`, `This year`, `Last year`).
 
-1. **Choose Location & Date**: Pick **SW (5.5%)** or **MD (6.5%)** and confirm the shift date.
-2. **Enter Shift Amounts**: Type your sales, cash tips, and credit card tips. Check the live calculation strip at the bottom of the form to verify the net amount.
-3. **Log the Shift**: Select **Add Shift** to add the shift to its Monday–Sunday week in the weekly summary panel.
-4. **Review & Adjust**: Switch between logged weeks using the week tabs (when multiple weeks exist), or use the pencil and trash buttons on any shift row to edit or remove an entry.
-5. **Complete the Checklist**: Check off each closeout step as you verify your cash jar, POS slip, and weekly total.
-6. **Start Over (Optional)**: Select **Start Over** in the top header to clear all saved shifts and checklist items from the browser.
+## Features Implemented
 
-## How to Run
+### Three-Tab Layout (`src/App.tsx`)
+
+All three tabs read from and write to the same saved shift records in `localStorage` (`tips_gratuities_tracker_v1`). Adding, editing, or deleting a shift in any tab updates totals across every view immediately.
+
+1. **Daily Tab (Default)**
+   - **Location Quick Bar**: Switch between `SW` (`5.5%`) and `MD` (`6.5%`) or jump directly to today's date and focus the sales field via **Enter Today's Tips**.
+   - **Enter Today's Tips (`src/components/ShiftForm.tsx`)**: Log location, shift date (`YYYY-MM-DD`), sales (`$`), cash tips (`$`), and credit card tips (`$`) with a live net-tip preview strip. Unfinished form drafts (location, date, and partial dollar inputs) are retained in app state when switching tabs and clear only upon submitting **Add Shift** or **Start Over**.
+   - **Closeout Checklist (`src/components/CloseoutChecklist.tsx`)**: 4-step end-of-shift verification checklist with live progress counter and completion banner.
+   - **Selected Day's Saved Entries (`src/components/ShiftHistory.tsx`)**: Shows saved shifts matching the currently selected date in the form (plus a quick jump button to the latest saved shift date if the selected day is empty), with inline editing (`Enter` to save, `Escape` to cancel) and deletion.
+
+2. **Weekly Tab**
+   - **Weekly Totals & Week Selector (`src/components/TotalsSection.tsx`)**: Step backward/forward across weeks, pick any week from the dropdown (up to 12 recent weeks plus any older logged weeks), or jump to **This week**. Displays period shift count, total sales, gross tips, tip-out, net tips kept, cash tips, credit tips, and an all-time saved summary.
+   - **Weekly Sheet (`src/components/WeeklySheet.tsx`)**:
+     - **Desktop (`>= md`)**: Monday–Sunday spreadsheet-style grid with editable `Total sales`, `Cash tips`, `Credit card tips`, and `Location` inputs alongside auto-calculated `Gross tips earned`, `Tip-out amount`, and `Net tips kept`, with today's column highlighted.
+     - **Mobile (`< md`)**: Collapsible day cards for Monday–Sunday.
+     - Days with multiple logged shifts display combined totals and link straight to **Shift History** so individual entries can be edited or removed.
+   - **Week Shift History (`src/components/ShiftHistory.tsx`)**: Lists all saved shifts for the selected Monday–Sunday week (with optional single-day filtering when jumping from a multi-shift day in the Weekly Sheet).
+
+3. **Monthly & Yearly Tab (`src/components/MonthlyYearlyView.tsx`)**
+   - Switch between **Monthly** and **Yearly** summaries using the same period selector controls (`<`, period dropdown, `>`, and **This month** / **This year**).
+   - **Yearly Monthly Breakdown**: In **Yearly** view, displays a 12-month summary table; clicking any month drills directly into that month's **Monthly** view.
+   - **Period Shift History**: View, edit, or delete any shift within the selected month or year.
+
+### Data Persistence & Reset (`src/lib/tips.ts`)
+
+- Saves `shifts` (including `tipOutCents` and `netTipsCents`) and `checkedIds` automatically in `window.localStorage` under `tips_gratuities_tracker_v1`.
+- Migrates older saved entries cleanly on load and recalculates `tipOutCents` and `netTipsCents` consistently.
+- Older records are preserved across new weeks, months, and years until edited, deleted, or cleared via **Start Over**.
+
+## Limitations
+
+- **Browser-local storage only**: Records stay in the current browser on the current device. Opening the app in a different browser, private/incognito session, or another phone/computer will not sync existing shifts, and clearing site data removes them. There is no user authentication, cloud database, or CSV/JSON export.
+- **Fixed location codes & rates**: Tip-out rates are hard-coded to `SW` (`5.5%`) and `MD` (`6.5%`).
+- **Single-day inline limit in Weekly Sheet**: Days with 2 or more shifts are edited individually in **Shift History** (or on the **Daily** tab) rather than inside a single Weekly Sheet cell.
+- **No automated test suite**: `package.json` includes TypeScript type-checking (`npm run lint`) and Vite production builds (`npm run build`), but no automated unit or end-to-end test runner is configured.
+
+## Setup & Available Commands
 
 ### Prerequisites
 
 - Node.js and `npm`
 
-### Install Dependencies
+### Install & Run
 
 ```bash
 npm install
+npm run dev
 ```
 
-### Available Commands (`package.json`)
+| Script | Command | Description |
+| --- | --- | --- |
+| `npm run dev` | `vite --port=3000 --host=0.0.0.0` | Starts the Vite dev server on port `3000` |
+| `npm run lint` | `tsc --noEmit` | Runs TypeScript type-checking |
+| `npm run build` | `vite build` | Builds the production static bundle into `dist/` |
+| `npm run preview` | `vite preview` | Previews the production `dist/` bundle locally |
+| `npm run clean` | `rm -rf dist server.js` | Removes build output artifacts |
 
-- **Start the development server** (runs Vite on port `3000`, bound to `0.0.0.0`):
-  ```bash
-  npm run dev
-  ```
-- **Type-check the codebase** (runs `tsc --noEmit`):
-  ```bash
-  npm run lint
-  ```
-- **Build for production** (outputs static bundle to `dist/`):
-  ```bash
-  npm run build
-  ```
-- **Preview the production build locally**:
-  ```bash
-  npm run preview
-  ```
-- **Clean build artifacts** (removes `dist` and `server.js` if present):
-  ```bash
-  npm run clean
-  ```
+## Verification Status
+
+- **Verified against the latest code**:
+  - `npm run lint` (`tsc --noEmit`) passed with zero errors.
+  - `npm run build` (`vite build`) succeeded.
+  - Dev server on `http://localhost:3000` responded with HTTP `200`.
+- **Untested (manual browser verification recommended)**:
+  - Interactive browser tests for switching between **Daily**, **Weekly**, and **Monthly & Yearly** tabs while retaining unfinished form drafts, inline editing in `WeeklySheet` on desktop and mobile viewports, multi-shift days, period navigation across weeks/months/years, `localStorage` persistence across browser reloads, and **Start Over** reset behavior.
 
 ## Project Structure
 
-- `index.html` — HTML entry point, metadata, and typography links (`Plus Jakarta Sans` and `JetBrains Mono`)
-- `src/App.tsx` — Top-level state management, persistence wiring, header with **Start Over**, and instructions card
-- `src/components/ShiftForm.tsx` — Location toggle, shift entry inputs, validation, and live tip-out preview
-- `src/components/CloseoutChecklist.tsx` — 4-step interactive closeout checklist and progress bar
-- `src/components/WeeklyDisplay.tsx` — Weekly summary metrics, week switcher, inline shift editor, and empty state
-- `src/lib/tips.ts` — Tip-out math, currency/date helpers, weekly grouping, and `localStorage` persistence
-- `src/index.css` — Tailwind CSS v4 configuration and reduced-motion rules
-- `vite.config.ts` — Vite, React, and Tailwind configuration
+- `index.html` — HTML entry point, page metadata, and `Nunito Sans` font import
+- `src/index.css` — Tailwind CSS v4 setup, theme font tokens (`Nunito Sans`), and `prefers-reduced-motion` rules
+- `src/App.tsx` — Top-level state, 3-tab navigation (`Daily`, `Weekly`, `Monthly & Yearly`), retained form drafts, and `Start Over` action
+- `src/components/ShiftForm.tsx` — Daily shift logger with validation and live tip-out preview
+- `src/components/CloseoutChecklist.tsx` — 4-step end-of-shift closeout checklist
+- `src/components/TotalsSection.tsx` — Shared summary cards and period selector for Weekly, Monthly, and Yearly views
+- `src/components/WeeklySheet.tsx` — Monday–Sunday editable weekly table (desktop) and expandable day cards (mobile)
+- `src/components/MonthlyYearlyView.tsx` — Monthly & Yearly summary view with drill-down 12-month table
+- `src/components/ShiftHistory.tsx` — Reusable shift list with inline edit/delete and selected-day or period filtering
+- `src/lib/tips.ts` — Tip-out calculations, date/period utilities, `localStorage` persistence, and migration helpers
+- `vite.config.ts` — Vite, React, and Tailwind CSS configuration
