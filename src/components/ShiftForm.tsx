@@ -3,7 +3,6 @@ import { Plus } from 'lucide-react';
 import {
   formatCurrency,
   getShiftBreakdown,
-  getTodayDateString,
   LOCATION_LIST,
   parseDollarAmountToCents,
   parseLocalDate,
@@ -12,6 +11,17 @@ import {
 
 interface ShiftFormProps {
   dateInputRef: React.RefObject<HTMLInputElement | null>;
+  salesInputRef?: React.RefObject<HTMLInputElement | null>;
+  location: LocationCode;
+  onLocationChange: (location: LocationCode) => void;
+  date: string;
+  onDateChange: (date: string) => void;
+  salesInput: string;
+  onSalesChange: (value: string) => void;
+  cashInput: string;
+  onCashChange: (value: string) => void;
+  cardInput: string;
+  onCardChange: (value: string) => void;
   onAddShift: (shift: {
     location: LocationCode;
     date: string;
@@ -21,12 +31,21 @@ interface ShiftFormProps {
   }) => void;
 }
 
-export function ShiftForm({ dateInputRef, onAddShift }: ShiftFormProps) {
-  const [location, setLocation] = useState<LocationCode>('SW');
-  const [date, setDate] = useState<string>(() => getTodayDateString());
-  const [salesInput, setSalesInput] = useState<string>('');
-  const [cashInput, setCashInput] = useState<string>('');
-  const [cardInput, setCardInput] = useState<string>('');
+export function ShiftForm({
+  dateInputRef,
+  salesInputRef,
+  location,
+  onLocationChange,
+  date,
+  onDateChange,
+  salesInput,
+  onSalesChange,
+  cashInput,
+  onCashChange,
+  cardInput,
+  onCardChange,
+  onAddShift,
+}: ShiftFormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const liveBreakdown = useMemo(() => {
@@ -59,18 +78,20 @@ export function ShiftForm({ dateInputRef, onAddShift }: ShiftFormProps) {
 
     const cashParsed = parseDollarAmountToCents(cashInput);
     if (!cashParsed.ok) {
-      setError(`Cash tips: ${cashParsed.error}`);
+      setError(`Cash Tips: ${cashParsed.error}`);
       return;
     }
 
     const cardParsed = parseDollarAmountToCents(cardInput);
     if (!cardParsed.ok) {
-      setError(`Credit card tips: ${cardParsed.error}`);
+      setError(`Credit Tips: ${cardParsed.error}`);
       return;
     }
 
     if (salesParsed.wasEmpty && cashParsed.wasEmpty && cardParsed.wasEmpty) {
-      setError('Enter sales, cash tips, or credit card tips (type 0 if one was zero).');
+      setError(
+        'Enter sales, cash tips, or credit tips (type 0 if one was zero).',
+      );
       return;
     }
 
@@ -81,169 +102,153 @@ export function ShiftForm({ dateInputRef, onAddShift }: ShiftFormProps) {
       cashCents: cashParsed.cents,
       cardCents: cardParsed.cents,
     });
-
-    setSalesInput('');
-    setCashInput('');
-    setCardInput('');
   };
 
   return (
     <section
-      aria-labelledby="log-shift-heading"
-      className="rounded-2xl border border-[#222945] bg-[#11152A] p-6"
+      id="enter-tips-section"
+      aria-labelledby="enter-tips-heading"
+      className="rounded-2xl border border-[#222945] bg-[#11152A] p-5 sm:p-6"
     >
       <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2
-          id="log-shift-heading"
-          className="font-display text-lg font-semibold tracking-tight text-white"
-        >
-          Log a Shift
-        </h2>
+        <div>
+          <h2
+            id="enter-tips-heading"
+            className="font-display text-lg font-semibold tracking-tight text-white sm:text-xl"
+          >
+            Enter Today&apos;s Tips
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">
+            Enter the three amounts below. Tip-out and net totals update
+            automatically.
+          </p>
+        </div>
+
         <span
-          className={`font-mono text-xs font-medium tabular-nums ${
+          className={`font-mono text-xs font-semibold tabular-nums ${
             liveBreakdown.netTipsCents < 0 ? 'text-rose-300' : 'text-[#D4F637]'
           }`}
         >
-          Net tips {formatCurrency(liveBreakdown.netTipsCents)}
+          Net {formatCurrency(liveBreakdown.netTipsCents)}
         </span>
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <fieldset>
-          <legend className="mb-1.5 block text-sm font-medium text-slate-300">
-            Location
-          </legend>
-          <div
-            role="group"
-            aria-label="Location tip-out rate"
-            className="grid grid-cols-2 gap-2"
+        <div>
+          <label
+            htmlFor="shift-location"
+            className="mb-1.5 block text-sm font-medium text-slate-200"
           >
-            {LOCATION_LIST.map((rule) => {
-              const isSelected = location === rule.code;
-              return (
-                <button
-                  key={rule.code}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setLocation(rule.code);
-                    if (error) setError(null);
-                  }}
-                  className={`min-h-[44px] cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none ${
-                    isSelected
-                      ? 'border-[#D4F637] bg-[#D4F637]/12 text-white'
-                      : 'border-[#222945] bg-[#0A0D1C] text-slate-300 hover:border-[#394572] hover:text-white'
-                  }`}
-                >
-                  <span
-                    className={`block font-display text-sm font-semibold tracking-wide ${
-                      isSelected ? 'text-[#D4F637]' : 'text-slate-200'
-                    }`}
-                  >
-                    {rule.code}
-                  </span>
-                  <span className="block font-mono text-xs text-slate-400 tabular-nums">
-                    {rule.ratePercent}% of sales tip-out
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="shift-date"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Shift Date
-            </label>
-            <input
-              ref={dateInputRef}
-              id="shift-date"
-              name="shiftDate"
-              type="date"
-              value={date}
-              onChange={(e) => {
-                setDate(e.target.value);
-                if (error) setError(null);
-              }}
-              required
-              className="min-h-[44px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 font-mono text-sm text-slate-100 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="shift-sales"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Sales ($)
-            </label>
-            <input
-              id="shift-sales"
-              name="sales"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="e.g. 1000.00"
-              value={salesInput}
-              onChange={(e) => {
-                setSalesInput(e.target.value);
-                if (error) setError(null);
-              }}
-              className="min-h-[44px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 font-mono text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
-            />
-          </div>
+            Location
+          </label>
+          <select
+            id="shift-location"
+            name="location"
+            value={location}
+            onChange={(e) => {
+              onLocationChange(e.target.value as LocationCode);
+              if (error) setError(null);
+            }}
+            className="min-h-[46px] w-full cursor-pointer rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+          >
+            {LOCATION_LIST.map((rule) => (
+              <option key={rule.code} value={rule.code}>
+                {rule.code} ({rule.ratePercent}% tip-out)
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="cash-tips"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Cash Tips ($)
-            </label>
-            <input
-              id="cash-tips"
-              name="cashTips"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="e.g. 40.00"
-              value={cashInput}
-              onChange={(e) => {
-                setCashInput(e.target.value);
-                if (error) setError(null);
-              }}
-              className="min-h-[44px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 font-mono text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
-            />
-          </div>
+        <div>
+          <label
+            htmlFor="shift-date"
+            className="mb-1.5 block text-sm font-medium text-slate-200"
+          >
+            Date
+          </label>
+          <input
+            ref={dateInputRef}
+            id="shift-date"
+            name="shiftDate"
+            type="date"
+            value={date}
+            onChange={(e) => {
+              onDateChange(e.target.value);
+              if (error) setError(null);
+            }}
+            required
+            className="min-h-[46px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 tabular-nums transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+          />
+        </div>
 
-          <div>
-            <label
-              htmlFor="card-tips"
-              className="mb-1.5 block text-sm font-medium text-slate-300"
-            >
-              Credit Card Tips ($)
-            </label>
-            <input
-              id="card-tips"
-              name="cardTips"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="e.g. 160.00"
-              value={cardInput}
-              onChange={(e) => {
-                setCardInput(e.target.value);
-                if (error) setError(null);
-              }}
-              className="min-h-[44px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 font-mono text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
-            />
-          </div>
+        <div>
+          <label
+            htmlFor="shift-sales"
+            className="mb-1.5 block text-sm font-medium text-slate-200"
+          >
+            Sales ($)
+          </label>
+          <input
+            ref={salesInputRef}
+            id="shift-sales"
+            name="sales"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={salesInput}
+            onChange={(e) => {
+              onSalesChange(e.target.value);
+              if (error) setError(null);
+            }}
+            className="min-h-[46px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="cash-tips"
+            className="mb-1.5 block text-sm font-medium text-slate-200"
+          >
+            Cash Tips ($)
+          </label>
+          <input
+            id="cash-tips"
+            name="cashTips"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={cashInput}
+            onChange={(e) => {
+              onCashChange(e.target.value);
+              if (error) setError(null);
+            }}
+            className="min-h-[46px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="card-tips"
+            className="mb-1.5 block text-sm font-medium text-slate-200"
+          >
+            Credit Tips ($)
+          </label>
+          <input
+            id="card-tips"
+            name="cardTips"
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={cardInput}
+            onChange={(e) => {
+              onCardChange(e.target.value);
+              if (error) setError(null);
+            }}
+            className="min-h-[46px] w-full rounded-xl border border-[#262E4D] bg-[#0A0D1C] px-3.5 py-2.5 text-sm text-slate-100 tabular-nums placeholder:text-slate-500 transition-colors focus-visible:border-[#D4F637] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:outline-none"
+          />
         </div>
 
         <div className="rounded-xl border border-[#1E2440] bg-[#0A0D1C] px-3.5 py-2.5 font-mono text-xs tabular-nums">
@@ -273,7 +278,7 @@ export function ShiftForm({ dateInputRef, onAddShift }: ShiftFormProps) {
 
         <button
           type="submit"
-          className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#D4F637] px-5 py-2.5 text-sm font-semibold text-[#090B17] whitespace-nowrap transition-colors duration-150 hover:bg-[#E2FA6E] active:bg-[#C2E526] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:ring-offset-2 focus-visible:ring-offset-[#11152A] focus-visible:outline-none"
+          className="inline-flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#D4F637] px-5 py-2.5 text-sm font-semibold text-[#090B17] whitespace-nowrap transition-colors duration-150 hover:bg-[#E2FA6E] active:bg-[#C2E526] focus-visible:ring-2 focus-visible:ring-[#D4F637] focus-visible:ring-offset-2 focus-visible:ring-offset-[#11152A] focus-visible:outline-none"
         >
           <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Add Shift</span>
